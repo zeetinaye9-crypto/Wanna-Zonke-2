@@ -1,0 +1,171 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ── Sacramento Glass — CSS custom properties ────────────────────────────── */
+:root {
+  --color-primary:   #043927;
+  --color-secondary: #C4B581;
+  --color-accent:    #7BA05B;
+  --color-bg:        #FAFAF7;
+  --color-surface:   rgba(255, 255, 255, 0.80);
+  --color-text:      #1A1A1A;
+  --color-muted:     #5A5A5A;
+  --color-error:     #D94A4A;
+  --color-success:   #2D8B4E;
+}
+
+/* ── Base ────────────────────────────────────────────────────────────────── */
+@layer base {
+  html {
+    background-color: var(--color-bg);
+    color: var(--color-text);
+    font-family: Inter, "Plus Jakarta Sans", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Monospace: forensic codes, wallet codes */
+  code, .font-mono {
+    font-family: "JetBrains Mono", "Fira Code", monospace;
+  }
+
+  /* Focus ring — accessible & brand-consistent */
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+}
+
+/* ── Glassmorphism Component Classes ─────────────────────────────────────── */
+@layer components {
+
+  /* Large panels (modals, side panels) */
+  .glass-panel {
+    @apply bg-white/80 backdrop-blur-md border border-white/20;
+    box-shadow: 0 8px 32px rgba(4, 57, 39, 0.08);
+  }
+
+  /* Standard cards */
+  .glass-card {
+    @apply bg-white/70 backdrop-blur-sm border border-white/20 rounded-2xl;
+    box-shadow: 0 4px 16px rgba(4, 57, 39, 0.06);
+  }
+
+  /* Navigation bar */
+  .glass-nav {
+    @apply bg-white/90 backdrop-blur-lg border-b border-white/30;
+    box-shadow: 0 1px 16px rgba(4, 57, 39, 0.06);
+  }
+
+  /* ── Buttons ────────────────────────────────────────────────────────── */
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2
+           min-h-touch min-w-touch px-6 rounded-xl
+           bg-sac-green text-white font-semibold text-sm
+           transition-all duration-150
+           hover:bg-sac-green-800 active:scale-95
+           focus-visible:ring-2 focus-visible:ring-accent-green focus-visible:ring-offset-2
+           disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2
+           min-h-touch min-w-touch px-6 rounded-xl
+           bg-transparent border-2 border-sac-gold text-sac-green font-semibold text-sm
+           transition-all duration-150
+           hover:bg-sac-gold/10 active:scale-95
+           focus-visible:ring-2 focus-visible:ring-sac-gold focus-visible:ring-offset-2
+           disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2
+           min-h-touch px-4 rounded-xl
+           text-sac-green font-medium text-sm
+           transition-all duration-150
+           hover:bg-sac-green/8 active:scale-95;
+  }
+
+  /* ── Form inputs ────────────────────────────────────────────────────── */
+  .input {
+    @apply w-full min-h-touch px-4 rounded-xl
+           border border-sac-green/20 bg-white/60
+           text-text-primary placeholder:text-text-secondary
+           text-sm transition-all duration-150
+           focus:outline-none focus:border-accent-green focus:ring-2 focus:ring-accent-green/20
+           disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  .input-error {
+    @apply border-status-error focus:border-status-error focus:ring-status-error/20;
+  }
+
+  .label {
+    @apply block text-sm font-medium text-text-primary mb-1.5;
+  }
+
+  /* ── Badges ─────────────────────────────────────────────────────────── */
+  .badge {
+    @apply inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold;
+  }
+  .badge-green   { @apply bg-sac-green/10 text-sac-green; }
+  .badge-gold    { @apply bg-sac-gold/20 text-sac-green-800; }
+  .badge-error   { @apply bg-status-error/10 text-status-error; }
+  .badge-success { @apply bg-status-success/10 text-status-success; }
+  .badge-gray    { @apply bg-text-secondary/10 text-text-secondary; }
+
+  /* ── Progress bar ────────────────────────────────────────────────────── */
+  .progress-track {
+    @apply w-full h-2 bg-sac-green/10 rounded-full overflow-hidden;
+  }
+  .progress-fill {
+    @apply h-full bg-gradient-to-r from-sac-green to-accent-green rounded-full
+           transition-all duration-700 ease-out;
+  }
+
+  /* ── Forensic code display ───────────────────────────────────────────── */
+  .forensic-code {
+    @apply font-mono text-lg tracking-[0.25em] text-sac-green
+           bg-sac-green/5 border border-sac-green/20
+           px-4 py-2 rounded-lg select-all;
+  }
+
+  /* ── Blurred overlay for hidden property details ─────────────────────── */
+  .detail-locked {
+    @apply relative overflow-hidden;
+  }
+  .detail-locked::after {
+    content: '';
+    @apply absolute inset-0 backdrop-blur-md bg-white/40 rounded-lg;
+  }
+  .detail-locked-overlay {
+    @apply absolute inset-0 z-10 flex flex-col items-center justify-center
+           text-center p-4;
+  }
+}
+
+/* ── Utilities ───────────────────────────────────────────────────────────── */
+@layer utilities {
+  .text-balance { text-wrap: balance; }
+
+  /* Gradient backgrounds for hero sections */
+  .gradient-hero {
+    background: linear-gradient(
+      135deg,
+      #043927 0%,
+      #1f5e46 40%,
+      #7BA05B 100%
+    );
+  }
+
+  /* Subtle page-level gradient */
+  .gradient-page {
+    background: linear-gradient(
+      160deg,
+      #FAFAF7 0%,
+      #f0f5f2 50%,
+      #FAFAF7 100%
+    );
+  }
+}

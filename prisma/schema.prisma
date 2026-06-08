@@ -1,0 +1,609 @@
+// =============================================================================
+// WANNA ZONKE — Prisma Schema
+// Covers all data models from SPECIFICATION.md Section 5
+// =============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// =============================================================================
+// ENUMS
+// =============================================================================
+
+enum UserRole {
+  STUDENT
+  LANDOWNER
+  INVESTOR
+  PROVIDER
+  WHOLESALER
+  ADMIN
+}
+
+enum AdminLevel {
+  SUPER_ADMIN
+  MANAGER
+  SUPPORT
+}
+
+enum TestingStatus {
+  NOT_TESTED
+  IN_TESTING
+  VERIFIED
+  FAILED
+}
+
+enum DiscountType {
+  FIXED
+  NEGOTIABLE
+  BOTH
+}
+
+enum PropertyType {
+  HOUSE
+  APARTMENT
+  COTTAGE
+  HOSTEL_ROOM
+  SHARED
+}
+
+enum VerificationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum PropertyStatus {
+  AVAILABLE
+  BOOKED
+  UNDER_DEVELOPMENT
+}
+
+enum BookingStatus {
+  PENDING_PAYMENT
+  CONFIRMED
+  CANCELLED
+  REFUNDED
+  COMPLETED
+}
+
+enum RefundStatus {
+  NOT_REQUESTED
+  PENDING
+  APPROVED
+  REJECTED
+  PROCESSED
+}
+
+enum ProposalStatus {
+  DRAFT
+  PENDING_REVIEW
+  APPROVED
+  FUNDING
+  FULLY_FUNDED
+  IN_DEVELOPMENT
+  OPERATIONAL
+}
+
+enum InvestmentStatus {
+  ACTIVE
+  ROI_ACHIEVED
+  WITHDRAWN
+}
+
+enum InquiryType {
+  COSMETICS
+  GROOMING
+}
+
+enum InquiryStatus {
+  OPEN
+  THRESHOLD_MET
+  PARTIALLY_MET
+  FAILED
+  FULFILLED
+  CANCELLED
+}
+
+enum ParticipantStatus {
+  JOINED
+  LOCKED
+  CHARGED
+  REFUNDED
+  LEFT
+}
+
+enum EvaluatorType {
+  CLIENT
+  PEER_CLIENT
+  EXTERNAL_VIEWER
+}
+
+enum TransactionType {
+  DEPOSIT
+  BOOKING_FEE
+  SERVICE_PAYMENT
+  INVESTMENT
+  REFUND
+  WITHDRAWAL
+}
+
+enum TransactionStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  REFUNDED
+}
+
+enum PaymentMethod {
+  ECOCASH
+  INNBUCKS
+  ONEMONEY
+  OMARI
+  WALLET
+}
+
+enum NotificationType {
+  BOOKING_CONFIRMED
+  PAYMENT_RECEIVED
+  CODE_GENERATED
+  INQUIRY_UPDATE
+  PROVIDER_ASSIGNED
+  RISK_TRANSFER
+  INVESTMENT_UPDATE
+  SYSTEM
+}
+
+enum DisputeType {
+  BOOKING
+  SERVICE_QUALITY
+  INVESTMENT
+  PAYMENT
+  OTHER
+}
+
+enum DisputeStatus {
+  OPEN
+  UNDER_REVIEW
+  RESOLVED
+  CLOSED
+}
+
+enum RelatedEntityType {
+  BOOKING
+  INQUIRY
+  INVESTMENT
+  TRANSACTION
+}
+
+// =============================================================================
+// USER & ROLE PROFILES
+// =============================================================================
+
+/// Base user record — linked 1:1 to a role-specific profile
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String   @unique
+  phone        String   @unique
+  full_name    String
+  role         UserRole
+  /// Required if role=STUDENT; nullable until UZ partnership activates
+  university   String?
+  /// Managed by Supabase Auth — stored here as reference only
+  password_hash String
+  is_verified  Boolean  @default(false)
+  created_at   DateTime @default(now())
+  updated_at   DateTime @updatedAt
+
+  // Role-specific profile (exactly one will exist per user)
+  student_profile   StudentProfile?
+  landowner_profile LandownerProfile?
+  investor_profile  InvestorProfile?
+  provider_profile  ProviderProfile?
+  wholesaler_profile WholesalerProfile?
+  admin_profile     AdminProfile?
+
+  // Shared across roles
+  transactions            Transaction[]
+  notifications           Notification[]
+  disputes_filed          Dispute[]            @relation("DisputeFiler")
+  disputes_against        Dispute[]            @relation("DisputeTarget")
+  provider_evaluations    ServiceProviderEvaluation[] @relation("EvaluatorUser")
+
+  @@map("users")
+}
+
+model StudentProfile {
+  id                String   @id @db.Uuid
+  /// For future university verification — nullable now
+  student_id_number String?
+  wallet_balance    Decimal  @default(0.00) @db.Decimal(12, 2)
+  total_bookings    Int      @default(0)
+  joined_inquiries  Int      @default(0)
+
+  user     User      @relation(fields: [id], references: [id], onDelete: Cascade)
+  bookings Booking[]
+  created_inquiries CollectiveInquiry[] @relation("InquiryCreator")
+  inquiry_participations InquiryParticipant[]
+
+  @@map("student_profiles")
+}
+
+model LandownerProfile {
+  id               String  @id @db.Uuid
+  /// National ID for title deed verification
+  id_number        String
+  total_properties Int     @default(0)
+  verified         Boolean @default(false)
+
+  user               User                 @relation(fields: [id], references: [id], onDelete: Cascade)
+  properties         Property[]
+  investment_proposals InvestmentProposal[]
+
+  @@map("landowner_profiles")
+}
+
+model InvestorProfile {
+  id                String  @id @db.Uuid
+  kyc_verified      Boolean @default(false)
+  total_invested    Decimal @default(0.00) @db.Decimal(14, 2)
+  active_investments Int    @default(0)
+  /// Supabase Storage URL — required for KYC
+  id_document_url   String?
+
+  user        User         @relation(fields: [id], references: [id], onDelete: Cascade)
+  investments Investment[]
+
+  @@map("investor_profiles")
+}
+
+/// Grooming service provider profile
+model ProviderProfile {
+  id                        String        @id @db.Uuid
+  /// Array: haircut | braiding | knotless | nails | lashes
+  service_categories        String[]
+  testing_status            TestingStatus @default(NOT_TESTED)
+  /// Aggregate score from all evaluation types (0-5)
+  testing_score             Decimal?      @db.Decimal(3, 2)
+  registration_fee_paid     Boolean       @default(false)
+  /// True once 75% fee refunded after passing
+  fee_refunded              Boolean       @default(false)
+  /// 0-1 float; impacts booking priority in risk transfer algorithm
+  reliability_score         Decimal       @default(1.00) @db.Decimal(4, 3)
+  discount_type             DiscountType  @default(FIXED)
+  fixed_discount_percent    Decimal?      @db.Decimal(5, 2)
+  allows_negotiation        Boolean       @default(false)
+  /// JSON: { mon: { start: "09:00", end: "18:00", available: true }, ... }
+  availability_calendar     Json          @default("{}")
+  contract_template_accepted Boolean      @default(false)
+
+  user        User                       @relation(fields: [id], references: [id], onDelete: Cascade)
+  evaluations ServiceProviderEvaluation[]
+  assigned_inquiries CollectiveInquiry[] @relation("AssignedProvider")
+  test_assignment    ProviderTestAssignment?
+
+  @@map("provider_profiles")
+}
+
+/// Tracks the test-client assignment for a provider application
+model ProviderTestAssignment {
+  id              String   @id @default(uuid()) @db.Uuid
+  provider_id     String   @unique @db.Uuid
+  /// UUIDs of students assigned as test clients (always exactly 5)
+  test_client_ids String[]
+  /// PENDING = assigned, not yet graded; COMPLETED = graded
+  status          String   @default("PENDING")
+  deadline        DateTime
+  created_at      DateTime @default(now())
+
+  provider ProviderProfile @relation(fields: [provider_id], references: [id], onDelete: Cascade)
+
+  @@map("provider_test_assignments")
+}
+
+model WholesalerProfile {
+  id                 String  @id @db.Uuid
+  business_name      String
+  product_categories String[]
+  verified           Boolean @default(false)
+  fulfillment_rating Decimal @default(5.0) @db.Decimal(3, 2)
+  wallet_balance     Decimal @default(0.00) @db.Decimal(12, 2)
+
+  user               User                @relation(fields: [id], references: [id], onDelete: Cascade)
+  assigned_inquiries CollectiveInquiry[] @relation("AssignedWholesaler")
+
+  @@map("wholesaler_profiles")
+}
+
+model AdminProfile {
+  id          String     @id @db.Uuid
+  admin_level AdminLevel @default(SUPPORT)
+  /// Granular flags: { canVerifyProperties: true, canManageUsers: false, ... }
+  permissions Json       @default("{}")
+
+  user             User      @relation(fields: [id], references: [id], onDelete: Cascade)
+  resolved_disputes Dispute[] @relation("DisputeResolver")
+
+  @@map("admin_profiles")
+}
+
+// =============================================================================
+// PROPERTIES & BOOKINGS
+// =============================================================================
+
+model Property {
+  id                  String             @id @default(uuid()) @db.Uuid
+  landowner_id        String             @db.Uuid
+  title               String
+  description         String
+  property_type       PropertyType
+  /// Hidden in API responses until booking confirmed
+  address             String
+  /// Hidden until booking confirmed
+  gps_lat             Decimal            @db.Decimal(10, 8)
+  /// Hidden until booking confirmed
+  gps_lng             Decimal            @db.Decimal(11, 8)
+  /// Hidden until booking confirmed
+  landlord_phone      String
+  /// Hidden until booking confirmed
+  landlord_email      String?
+  monthly_rent        Decimal            @db.Decimal(10, 2)
+  /// Enum array: wifi | water | electricity | security | parking | furnished
+  amenities           String[]
+  house_rules         String?
+  /// Min 3 Supabase Storage URLs
+  photos              String[]
+  verified            Boolean            @default(false)
+  verification_status VerificationStatus @default(PENDING)
+  seeking_investment  Boolean            @default(false)
+  status              PropertyStatus     @default(AVAILABLE)
+  created_at          DateTime           @default(now())
+  updated_at          DateTime           @updatedAt
+
+  landowner          LandownerProfile    @relation(fields: [landowner_id], references: [id])
+  bookings           Booking[]
+  investment_proposal InvestmentProposal?
+
+  @@map("properties")
+}
+
+model Booking {
+  id                         String        @id @default(uuid()) @db.Uuid
+  student_id                 String        @db.Uuid
+  property_id                String        @db.Uuid
+  start_date                 DateTime      @db.Date
+  /// Platform enforces max 12 months
+  duration_months            Int
+  /// Platform-set fee with discount applied
+  booking_fee                Decimal       @db.Decimal(10, 2)
+  status                     BookingStatus @default(PENDING_PAYMENT)
+  refund_status              RefundStatus?
+  /// Cryptic forensic ID that was verified for this payment
+  verification_code_used     String
+  created_at                 DateTime      @default(now())
+  /// Timestamp set when landlord details were unlocked post-payment
+  landlord_details_revealed_at DateTime?
+
+  student  StudentProfile @relation(fields: [student_id], references: [id])
+  property Property       @relation(fields: [property_id], references: [id])
+
+  @@map("bookings")
+}
+
+// =============================================================================
+// INVESTMENT POOL
+// =============================================================================
+
+model InvestmentProposal {
+  id                         String         @id @default(uuid()) @db.Uuid
+  property_id                String         @unique @db.Uuid
+  landowner_id               String         @db.Uuid
+  title                      String
+  description                String
+  current_state              String
+  proposed_upgrades          String
+  estimated_cost             Decimal        @db.Decimal(14, 2)
+  projected_roi_percent      Decimal        @db.Decimal(6, 3)
+  development_timeline_months Int
+  /// Wanna Zonke's committed first-depositor amount
+  wanna_zonke_commitment     Decimal        @db.Decimal(14, 2)
+  /// Minimum per individual investor
+  minimum_investment         Decimal        @db.Decimal(14, 2)
+  /// Total needed from external investors (excl. WZ commitment)
+  funding_goal               Decimal        @db.Decimal(14, 2)
+  current_funding            Decimal        @default(0.00) @db.Decimal(14, 2)
+  status                     ProposalStatus @default(DRAFT)
+  /// Verified title deed — Supabase Storage URL
+  title_deed_url             String
+  created_at                 DateTime       @default(now())
+
+  property  Property    @relation(fields: [property_id], references: [id])
+  landowner LandownerProfile @relation(fields: [landowner_id], references: [id])
+  investments Investment[]
+
+  @@map("investment_proposals")
+}
+
+model Investment {
+  id                     String           @id @default(uuid()) @db.Uuid
+  investor_id            String           @db.Uuid
+  proposal_id            String           @db.Uuid
+  /// Must be >= proposal.minimum_investment
+  amount                 Decimal          @db.Decimal(14, 2)
+  roi_achieved           Boolean          @default(false)
+  total_returns_received Decimal          @default(0.00) @db.Decimal(14, 2)
+  verification_code_used String
+  status                 InvestmentStatus @default(ACTIVE)
+  created_at             DateTime         @default(now())
+
+  investor InvestorProfile    @relation(fields: [investor_id], references: [id])
+  proposal InvestmentProposal @relation(fields: [proposal_id], references: [id])
+
+  @@map("investments")
+}
+
+// =============================================================================
+// COLLECTIVE INQUIRIES
+// =============================================================================
+
+model CollectiveInquiry {
+  id                     String        @id @default(uuid()) @db.Uuid
+  creator_id             String        @db.Uuid
+  inquiry_type           InquiryType
+  title                  String
+  description            String
+  /// COSMETICS: { product, category, quantity_per_person, target_price_usd }
+  /// GROOMING: { service_type, location_preference, preferred_date_range }
+  product_service_details Json
+  /// Admin-configured minimum (e.g., 20 for cosmetics, 5 for grooming)
+  threshold_participants Int
+  current_participants   Int           @default(0)
+  deadline               DateTime
+  /// Short unique code for invite links: /inquiries/invite/:code
+  invite_link_code       String        @unique
+  /// Only set for GROOMING inquiries with a fixed provider discount
+  discount_percent       Decimal?      @db.Decimal(5, 2)
+  status                 InquiryStatus @default(OPEN)
+  /// Set when inquiry reaches PARTIALLY_MET — students have 48h to choose proceed/refund
+  partial_deadline       DateTime?
+  /// Set when inquiry_type=GROOMING and threshold met
+  assigned_provider_id   String?       @db.Uuid
+  /// Set when inquiry_type=COSMETICS and threshold met
+  assigned_wholesaler_id String?       @db.Uuid
+  created_at             DateTime      @default(now())
+
+  creator           StudentProfile     @relation("InquiryCreator", fields: [creator_id], references: [id])
+  participants      InquiryParticipant[]
+  assigned_provider ProviderProfile?   @relation("AssignedProvider", fields: [assigned_provider_id], references: [id])
+  assigned_wholesaler WholesalerProfile? @relation("AssignedWholesaler", fields: [assigned_wholesaler_id], references: [id])
+
+  @@map("collective_inquiries")
+}
+
+model InquiryParticipant {
+  id               String            @id @default(uuid()) @db.Uuid
+  inquiry_id       String            @db.Uuid
+  student_id       String            @db.Uuid
+  quantity         Int
+  /// Pre-authorized hold on wallet — not charged until threshold met
+  committed_amount Decimal           @db.Decimal(10, 2)
+  /// Actual amount charged once threshold met
+  charged_amount   Decimal?          @db.Decimal(10, 2)
+  status           ParticipantStatus @default(JOINED)
+  joined_at        DateTime          @default(now())
+  /// Set 24 hours before deadline — commitment locked after this
+  locked_at        DateTime?
+  /// For PARTIALLY_MET inquiries: NULL = undecided, 'PROCEED' = accept discount, 'REFUND' = withdraw
+  partial_choice   String?
+
+  inquiry CollectiveInquiry @relation(fields: [inquiry_id], references: [id])
+  student StudentProfile    @relation(fields: [student_id], references: [id])
+
+  /// Prevent duplicate joins
+  @@unique([inquiry_id, student_id])
+  @@map("inquiry_participants")
+}
+
+// =============================================================================
+// SERVICE PROVIDER EVALUATION
+// =============================================================================
+
+/// Multi-layered evaluation: CLIENT + PEER_CLIENT + EXTERNAL_VIEWER
+model ServiceProviderEvaluation {
+  id             String        @id @default(uuid()) @db.Uuid
+  provider_id    String        @db.Uuid
+  evaluator_type EvaluatorType
+  evaluator_id   String        @db.Uuid
+  /// Overall score 1-5
+  score          Decimal       @db.Decimal(3, 2)
+  /// { presentation: 4.5, technique: 5.0, hygiene: 4.0, punctuality: 4.5 }
+  criteria_scores Json
+  comments       String?
+  created_at     DateTime      @default(now())
+
+  provider  ProviderProfile @relation(fields: [provider_id], references: [id])
+  evaluator User            @relation("EvaluatorUser", fields: [evaluator_id], references: [id])
+
+  @@map("service_provider_evaluations")
+}
+
+// =============================================================================
+// SHERENI WALLET — TRANSACTIONS
+// =============================================================================
+
+model Transaction {
+  id               String            @id @default(uuid()) @db.Uuid
+  user_id          String            @db.Uuid
+  transaction_type TransactionType
+  amount           Decimal           @db.Decimal(12, 2)
+  /// Platform fee on this transaction (default 0)
+  fee              Decimal           @default(0.00) @db.Decimal(10, 2)
+  status           TransactionStatus @default(PENDING)
+  /// Cryptic 12-16 char alphanumeric forensic ID — stored as bcrypt hash
+  forensic_id_code String            @unique
+  /// Timestamp when user entered and verified the forensic code
+  code_verified_at DateTime?
+  payment_method   PaymentMethod?
+  /// External Paynow or mobile money reference
+  reference_id     String?
+  /// { tier: 1, booking_id: "...", paynow_poll_url: "..." }
+  metadata         Json?
+  created_at       DateTime          @default(now())
+
+  user User @relation(fields: [user_id], references: [id])
+
+  @@map("transactions")
+}
+
+// =============================================================================
+// NOTIFICATIONS
+// =============================================================================
+
+model Notification {
+  id         String           @id @default(uuid()) @db.Uuid
+  user_id    String           @db.Uuid
+  type       NotificationType
+  title      String
+  message    String
+  read       Boolean          @default(false)
+  /// Deep link e.g. "/bookings/abc-123" or "/wallet/verification-center"
+  action_url String?
+  created_at DateTime         @default(now())
+
+  user User @relation(fields: [user_id], references: [id])
+
+  @@map("notifications")
+}
+
+// =============================================================================
+// DISPUTES
+// =============================================================================
+
+model Dispute {
+  id                  String             @id @default(uuid()) @db.Uuid
+  filed_by            String             @db.Uuid
+  against             String             @db.Uuid
+  dispute_type        DisputeType
+  /// Polymorphic reference: which entity triggered the dispute
+  related_entity_type RelatedEntityType?
+  related_entity_id   String?            @db.Uuid
+  description         String
+  status              DisputeStatus      @default(OPEN)
+  /// Admin resolution notes
+  resolution          String?
+  resolved_by         String?            @db.Uuid
+  created_at          DateTime           @default(now())
+  resolved_at         DateTime?
+
+  filer    User         @relation("DisputeFiler", fields: [filed_by], references: [id])
+  target   User         @relation("DisputeTarget", fields: [against], references: [id])
+  resolver AdminProfile? @relation("DisputeResolver", fields: [resolved_by], references: [id])
+
+  @@map("disputes")
+}
